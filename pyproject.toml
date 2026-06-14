@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "easy-pg-lab"
+version = "0.1.0"
+description = "One command to stand up a production-realistic PostgreSQL lab environment"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Rajiv", email = "saivadba@gmail.com" }]
+keywords = ["postgresql", "postgres", "lab", "testing", "docker", "aurora"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Topic :: Database",
+    "Topic :: Software Development :: Testing",
+]
+dependencies = [
+    "typer>=0.12",
+    "rich>=13",
+    "pyyaml>=6",
+]
+
+[project.scripts]
+easy-pg-lab = "easy_pg_lab.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/rajivonai/easy-pg-lab"
+Repository = "https://github.com/rajivonai/easy-pg-lab"
+
+[tool.hatch.build.targets.wheel]
+packages = ["easy_pg_lab"]

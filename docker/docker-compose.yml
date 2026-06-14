@@ -1,0 +1,125 @@
+services:
+
+  postgres-primary:
+    image: postgres:${PG_VERSION:-16}
+    container_name: pg-primary
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-postgres}
+      POSTGRES_DB: lab
+    volumes:
+      - pg-primary-data:/var/lib/postgresql/data
+      - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lab"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pg-lab
+
+  postgres-replica:
+    image: postgres:${PG_VERSION:-16}
+    container_name: pg-replica
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-postgres}
+      PGPASSWORD: replicator_pw
+    volumes:
+      - pg-replica-data:/var/lib/postgresql/data
+      - ./replica/setup.sh:/docker-entrypoint.sh
+    entrypoint: ["/bin/bash", "/docker-entrypoint.sh"]
+    ports:
+      - "5433:5432"
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - pg-lab
+
+  pgbouncer:
+    image: edoburu/pgbouncer:1.23.0
+    container_name: pg-bouncer
+    environment:
+      DB_USER: postgres
+      DB_PASSWORD: ${PG_PASSWORD:-postgres}
+      DB_HOST: postgres-primary
+      DB_NAME: lab
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 1000
+      DEFAULT_POOL_SIZE: 20
+      AUTH_TYPE: md5
+    ports:
+      - "6432:5432"
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks:
+      - pg-lab
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: pg-exporter
+    environment:
+      DATA_SOURCE_NAME: "postgresql://postgres:${PG_PASSWORD:-postgres}@postgres-primary:5432/lab?sslmode=disable"
+      PG_EXPORTER_EXTEND_QUERY_PATH: /etc/postgres_exporter/queries.yaml
+    volumes:
+      - ./postgres-exporter/queries.yaml:/etc/postgres_exporter/queries.yaml
+    ports:
+      - "9187:9187"
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks:
+      - pg-lab
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: pg-prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    ports:
+      - "9090:9090"
+    networks:
+      - pg-lab
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: pg-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/postgres-overview.json
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - pg-lab
+
+volumes:
+  pg-primary-data:
+  pg-replica-data:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  pg-lab:
+    driver: bridge

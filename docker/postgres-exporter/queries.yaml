@@ -1,0 +1,63 @@
+# Custom queries for postgres_exporter
+# These extend the built-in metrics with lab-relevant signals.
+
+pg_replication_lag:
+  query: |
+    SELECT
+      CASE WHEN pg_is_in_recovery() THEN
+        EXTRACT(EPOCH FROM (now() - pg_last_xact_replay_timestamp()))
+      ELSE 0
+      END AS seconds
+  master: true
+  metrics:
+    - seconds:
+        usage: GAUGE
+        description: Replication lag in seconds (on replica)
+
+pg_stat_statements_top:
+  query: |
+    SELECT
+      left(query, 64)                                              AS query_snippet,
+      calls,
+      round(total_exec_time::numeric, 0)                          AS total_exec_time_ms,
+      round(mean_exec_time::numeric, 0)                           AS mean_exec_time_ms
+    FROM pg_stat_statements
+    ORDER BY total_exec_time DESC
+    LIMIT 10
+  metrics:
+    - query_snippet:
+        usage: LABEL
+        description: Query text (truncated)
+    - calls:
+        usage: COUNTER
+        description: Total calls
+    - total_exec_time_ms:
+        usage: GAUGE
+        description: Total execution time (ms)
+    - mean_exec_time_ms:
+        usage: GAUGE
+        description: Mean execution time (ms)
+
+pg_dead_tuples:
+  query: |
+    SELECT relname AS table_name,
+           n_dead_tup,
+           n_live_tup,
+           round(100.0 * n_dead_tup / NULLIF(n_live_tup + n_dead_tup, 0), 1) AS dead_pct
+    FROM pg_stat_user_tables
+    WHERE n_live_tup + n_dead_tup > 1000
+    ORDER BY n_dead_tup DESC
+    LIMIT 20
+  metrics:
+    - table_name:
+        usage: LABEL
+        description: Table name
+    - n_dead_tup:
+        usage: GAUGE
+        description: Dead tuples
+    - n_live_tup:
+        usage: GAUGE
+        description: Live tuples
+    - dead_pct:
+        usage: GAUGE
+        description: Percent dead tuples
